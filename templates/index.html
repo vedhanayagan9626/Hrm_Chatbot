@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HRM Chatbot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .message-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .user-message {
+            background-color: #3b82f6;
+            color: white;
+            border-radius: 1rem 1rem 0 1rem;
+        }
+        .bot-message {
+            background-color: #f3f4f6;
+            color: #374151;
+            border-radius: 1rem 1rem 1rem 0;
+        }
+        .typing-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #9ca3af;
+            margin: 0 2px;
+            animation: typing 1s infinite ease-in-out;
+        }
+        .typing-indicator:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing {
+            0%, 100% { transform: scale(1); opacity: 0.7; }
+            50% { transform: scale(1.2); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <div class="container mx-auto max-w-4xl p-4">
+        <!-- Header -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-800">
+                        <i class="fas fa-robot mr-3 text-blue-500"></i>
+                        HRM Chatbot
+                    </h1>
+                    <p class="text-gray-600 mt-2">Ask questions about your HR data in natural language</p>
+                </div>
+                <div class="text-right">
+                    <div id="status" class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-800">
+                        <i class="fas fa-circle mr-2 text-green-500"></i>
+                        Connected
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Container -->
+        <div class="bg-white rounded-lg shadow-md overflow-hidden">
+            <!-- Messages Area -->
+            <div id="messages" class="message-container p-6 space-y-4">
+                <!-- Welcome Message -->
+                <div class="flex justify-start">
+                    <div class="bot-message p-4 max-w-xs md:max-w-md lg:max-w-lg">
+                        <div class="font-semibold text-blue-600 mb-1">HRM Bot</div>
+                        <p>Hello! I'm your HRM assistant. You can ask me questions like:</p>
+                        <ul class="list-disc list-inside mt-2 text-sm space-y-1">
+                            <li>"Show me all employees"</li>
+                            <li>"How many employees are in each department?"</li>
+                            <li>"Find employees with salary above 50000"</li>
+                            <li>"List employees hired in the last 30 days"</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <div class="border-t border-gray-200 p-4 bg-gray-50">
+                <form id="chatForm" class="flex space-x-4">
+                    <div class="flex-grow">
+                        <input 
+                            type="text" 
+                            id="messageInput" 
+                            placeholder="Ask a question about your HR data..." 
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                            autocomplete="off"
+                        >
+                    </div>
+                    <button 
+                        type="submit" 
+                        id="sendButton"
+                        class="px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <i class="fas fa-paper-plane mr-2"></i>
+                        Send
+                    </button>
+                </form>
+                <div class="mt-2 text-xs text-gray-500 text-center">
+                    The chatbot will generate and execute SQL queries based on your questions
+                </div>
+            </div>
+        </div>
+
+        <!-- SQL Query Display -->
+        <div id="sqlContainer" class="mt-6 hidden">
+            <div class="bg-gray-800 rounded-lg p-4">
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-white font-mono text-sm font-semibold">
+                        <i class="fas fa-database mr-2"></i>
+                        Generated SQL Query
+                    </h3>
+                    <button onclick="copySQL()" class="text-gray-400 hover:text-white transition">
+                        <i class="fas fa-copy"></i>
+                    </button>
+                </div>
+                <pre id="sqlQuery" class="text-green-400 font-mono text-sm whitespace-pre-wrap"></pre>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const messagesContainer = document.getElementById('messages');
+        const chatForm = document.getElementById('chatForm');
+        const messageInput = document.getElementById('messageInput');
+        const sendButton = document.getElementById('sendButton');
+        const sqlContainer = document.getElementById('sqlContainer');
+        const sqlQueryElement = document.getElementById('sqlQuery');
+        const statusElement = document.getElementById('status');
+
+        // Auto-scroll to bottom of messages
+        function scrollToBottom() {
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Add message to chat
+        function addMessage(content, isUser = false) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+            
+            const messageContent = document.createElement('div');
+            messageContent.className = isUser ? 'user-message p-4 max-w-xs md:max-w-md lg:max-w-lg' : 'bot-message p-4 max-w-xs md:max-w-md lg:max-w-lg';
+            
+            if (isUser) {
+                messageContent.innerHTML = `<div class="font-semibold text-blue-100 mb-1">You</div><p>${content}</p>`;
+            } else {
+                messageContent.innerHTML = `<div class="font-semibold text-blue-600 mb-1">HRM Bot</div><p>${content}</p>`;
+            }
+            
+            messageDiv.appendChild(messageContent);
+            messagesContainer.appendChild(messageDiv);
+            scrollToBottom();
+        }
+
+        // Show typing indicator
+        function showTypingIndicator() {
+            const typingDiv = document.createElement('div');
+            typingDiv.className = 'flex justify-start';
+            typingDiv.id = 'typing-indicator';
+            
+            const typingContent = document.createElement('div');
+            typingContent.className = 'bot-message p-4';
+            typingContent.innerHTML = `
+                <div class="font-semibold text-blue-600 mb-1">HRM Bot</div>
+                <div class="flex space-x-1">
+                    <div class="typing-indicator"></div>
+                    <div class="typing-indicator"></div>
+                    <div class="typing-indicator"></div>
+                </div>
+            `;
+            
+            typingDiv.appendChild(typingContent);
+            messagesContainer.appendChild(typingDiv);
+            scrollToBottom();
+        }
+
+        // Hide typing indicator
+        function hideTypingIndicator() {
+            const typingIndicator = document.getElementById('typing-indicator');
+            if (typingIndicator) {
+                typingIndicator.remove();
+            }
+        }
+
+        // Format bot response
+        function formatResponse(response) {
+            if (typeof response === 'string') {
+                return response;
+            }
+            
+            if (Array.isArray(response) && response.length === 0) {
+                return "No results found for your query.";
+            }
+            
+            if (Array.isArray(response)) {
+                let html = '<div class="overflow-x-auto"><table class="min-w-full bg-white border border-gray-200 rounded-lg"><thead class="bg-gray-50"><tr>';
+                
+                // Table headers
+                const headers = Object.keys(response[0]);
+                headers.forEach(header => {
+                    html += `<th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider border-b">${header}</th>`;
+                });
+                html += '</tr></thead><tbody class="divide-y divide-gray-200">';
+                
+                // Table rows
+                response.forEach(row => {
+                    html += '<tr>';
+                    headers.forEach(header => {
+                        html += `<td class="px-4 py-2 text-sm text-gray-900 border-b">${row[header]}</td>`;
+                    });
+                    html += '</tr>';
+                });
+                
+                html += '</tbody></table></div>';
+                return html;
+            }
+            
+            return JSON.stringify(response, null, 2);
+        }
+
+        // Copy SQL to clipboard
+        function copySQL() {
+            const sqlText = sqlQueryElement.textContent;
+            navigator.clipboard.writeText(sqlText).then(() => {
+                const button = event.target.closest('button');
+                const originalHTML = button.innerHTML;
+                button.innerHTML = '<i class="fas fa-check"></i>';
+                setTimeout(() => {
+                    button.innerHTML = originalHTML;
+                }, 2000);
+            });
+        }
+
+        // Handle form submission
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const message = messageInput.value.trim();
+            if (!message) return;
+            
+            // Add user message
+            addMessage(message, true);
+            messageInput.value = '';
+            sendButton.disabled = true;
+            
+            // Show typing indicator
+            showTypingIndicator();
+            
+            try {
+                // Send request to backend
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ message: message }),
+                });
+                
+                const data = await response.json();
+                
+                // Hide typing indicator
+                hideTypingIndicator();
+                
+                if (data.success) {
+                    // Add bot response
+                    addMessage(formatResponse(data.response), false);
+                    
+                    // Show SQL query
+                    if (data.sql_query) {
+                        sqlQueryElement.textContent = data.sql_query;
+                        sqlContainer.classList.remove('hidden');
+                    }
+                } else {
+                    addMessage(`Error: ${data.error || 'Something went wrong'}`, false);
+                }
+            } catch (error) {
+                hideTypingIndicator();
+                addMessage('Error: Failed to connect to the server', false);
+                console.error('Error:', error);
+            } finally {
+                sendButton.disabled = false;
+                messageInput.focus();
+            }
+        });
+
+        // Enable send button when input has text
+        messageInput.addEventListener('input', () => {
+            sendButton.disabled = !messageInput.value.trim();
+        });
+
+        // Focus input on page load
+        messageInput.focus();
+    </script>
+</body>
+</html>
